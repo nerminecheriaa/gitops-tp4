@@ -13,6 +13,6 @@ images:
     newTag: v1
 replicas:
   - name: demo-app
-    count: 2
+    count: 4
 patches:
   - path: patch-env.yaml
