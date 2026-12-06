@@ -10,7 +10,7 @@ labels:
     includeSelectors: false
 images:
   - name: nerminecheriaa22/demo-app
-    newTag: v1
+    newTag: v2
 replicas:
   - name: demo-app
     count: 4
