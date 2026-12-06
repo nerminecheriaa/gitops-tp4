@@ -158,11 +158,58 @@ diff <(kubectl kustomize k8s/overlays/dev) <(kubectl kustomize k8s/overlays/prod
 
 ## 5. Observabilité (Prometheus et Grafana)
 
-> Section à compléter par la personne 3 : déploiement de `kube-prometheus-stack` via ArgoCD, ServiceMonitors, requêtes PromQL du dashboard, règles d'alerte.
+La supervision est elle aussi déployée en GitOps : deux Applications ArgoCD sont ajoutées dans `argocd/applications/`, donc la Root Application (App-of-Apps) les crée automatiquement.
+
+| Application ArgoCD | Source | Contenu |
+|---|---|---|
+| `kube-prometheus-stack` | Chart Helm `prometheus-community/kube-prometheus-stack` (version figée) + `monitoring/kube-prometheus-stack/values.yaml` | Prometheus Operator, Prometheus, Grafana, Alertmanager, kube-state-metrics, node-exporter |
+| `monitoring-config` | `monitoring/config` (Kustomize) | ServiceMonitors, PrometheusRule, dashboard Grafana |
+
+```
+monitoring/
+├── kube-prometheus-stack/values.yaml     # valeurs du chart (adaptées à kind)
+└── config/
+    ├── kustomization.yaml
+    ├── servicemonitor-demo-app.yaml      # scrape /metrics de demo-app (dev + prod)
+    ├── servicemonitor-argocd.yaml        # métriques d'ArgoCD (controller, server, repo-server)
+    ├── prometheusrule-demo-app.yaml      # règles d'alerte
+    └── dashboards/gitops-tp4.json        # dashboard chargé par le sidecar Grafana
+```
+
+Choix techniques :
+- `ServerSideApply=true` : les CRD du Prometheus Operator sont trop volumineuses pour un `kubectl apply` classique.
+- `serviceMonitorSelectorNilUsesHelmValues: false` : Prometheus prend tous les ServiceMonitors, sans exiger le label `release`.
+- `kubeControllerManager`, `kubeScheduler`, `kubeEtcd`, `kubeProxy` désactivés : non joignables dans kind, ils généreraient de fausses alertes.
+- Le dashboard est un ConfigMap labellisé `grafana_dashboard: "1"`, chargé automatiquement par le sidecar Grafana : il est versionné dans Git comme le reste.
+
+Accès :
+```bash
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
+kubectl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath="{.data.admin-password}" | base64 -d
+```
 
 ### Requêtes PromQL utilisées
 
-> À compléter.
+| Panneau | Requête |
+|---|---|
+| Débit | `sum by (namespace, endpoint) (rate(app_http_requests_total[1m]))` |
+| Taux d'erreurs 5xx (%) | `100 * sum by (namespace) (rate(app_http_requests_total{status=~"5.."}[1m])) / sum by (namespace) (rate(app_http_requests_total[1m]))` |
+| Latence p95 | `histogram_quantile(0.95, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket[5m])))` |
+| Version déployée | `count by (namespace, version) (app_info)` |
+| Pods disponibles | `kube_deployment_status_replicas_available{deployment="demo-app"}` |
+| État ArgoCD | `argocd_app_info` (labels `sync_status`, `health_status`) |
+| Synchronisations | `sum by (name, phase) (increase(argocd_app_sync_total[5m]))` |
+| Erreurs d'image | `kube_pod_container_status_waiting_reason{reason=~"ErrImagePull\|ImagePullBackOff"}` |
+
+### Règles d'alerte
+
+| Alerte | Condition | Durée |
+|---|---|---|
+| `DemoAppHighErrorRate` | plus de 5 % de réponses 5xx | 1 min |
+| `DemoAppPodsUnavailable` | pods disponibles < pods désirés | 2 min |
+| `ArgoCDAppDegraded` | `health_status` ni `Healthy` ni `Progressing` | 1 min |
+| `ArgoCDAppOutOfSync` | `sync_status="OutOfSync"` | 5 min |
 
 ---
 

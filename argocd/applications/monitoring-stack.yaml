@@ -1,0 +1,38 @@
+# Personne 3 : déploiement de kube-prometheus-stack (Prometheus, Grafana,
+# Alertmanager, kube-state-metrics, node-exporter) via ArgoCD.
+# Le chart vient du dépôt Helm officiel, les valeurs viennent de notre dépôt Git
+# (Application multi-source : la référence $values pointe vers gitops-tp4).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+
+spec:
+  project: default
+
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 94.5.0          # version figée (jamais "latest", comme pour l'image)
+      helm:
+        releaseName: kube-prometheus-stack
+        valueFiles:
+          - $values/monitoring/kube-prometheus-stack/values.yaml
+    - repoURL: https://github.com/nerminecheriaa/gitops-tp4.git
+      targetRevision: main
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Les CRD du Prometheus Operator dépassent la limite de taille de
+      # l'annotation last-applied-configuration : apply côté serveur obligatoire.
+      - ServerSideApply=true

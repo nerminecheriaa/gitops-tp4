@@ -1,0 +1,50 @@
+# Règles d'alerte versionnées dans Git. Elles sont évaluées par Prometheus
+# et visibles dans Grafana (Alerting > Alert rules) avec les états
+# Normal -> Pending -> Firing.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gitops-tp4-alerts
+spec:
+  groups:
+    - name: demo-app
+      rules:
+        - alert: DemoAppHighErrorRate
+          expr: |
+            100 * sum by (namespace) (rate(app_http_requests_total{status=~"5.."}[1m]))
+              / sum by (namespace) (rate(app_http_requests_total[1m])) > 5
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Taux d'erreurs 5xx élevé sur demo-app ({{ $labels.namespace }})"
+            description: "{{ $value | printf \"%.1f\" }} % des requêtes renvoient une erreur 5xx depuis plus d'une minute."
+
+        - alert: DemoAppPodsUnavailable
+          expr: |
+            kube_deployment_status_replicas_available{deployment="demo-app"}
+              < kube_deployment_spec_replicas{deployment="demo-app"}
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "demo-app n'a pas tous ses pods disponibles ({{ $labels.namespace }})"
+
+    - name: argocd
+      rules:
+        - alert: ArgoCDAppDegraded
+          expr: argocd_app_info{health_status!~"Healthy|Progressing"} == 1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Application ArgoCD {{ $labels.name }} en {{ $labels.health_status }}"
+            description: "L'état réel des ressources de {{ $labels.name }} n'est pas sain (voir l'arbre des ressources dans ArgoCD)."
+
+        - alert: ArgoCDAppOutOfSync
+          expr: argocd_app_info{sync_status="OutOfSync"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Application ArgoCD {{ $labels.name }} OutOfSync depuis 5 minutes"

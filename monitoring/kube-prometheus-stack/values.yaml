@@ -1,0 +1,38 @@
+# Valeurs de kube-prometheus-stack adaptées à un cluster kind local.
+
+# Prometheus prend TOUS les ServiceMonitors / PodMonitors / PrometheusRules du
+# cluster, pas seulement ceux qui portent le label "release: kube-prometheus-stack".
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2d
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+
+grafana:
+  # Mot de passe admin : généré dans un Secret (pas de mot de passe en clair dans Git).
+  # Le sidecar charge automatiquement les ConfigMaps portant le label grafana_dashboard=1.
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+
+# Composants du control plane non joignables dans kind : on les désactive,
+# sinon leurs cibles restent DOWN et déclenchent de fausses alertes.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

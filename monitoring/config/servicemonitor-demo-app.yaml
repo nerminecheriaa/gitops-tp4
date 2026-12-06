@@ -1,0 +1,19 @@
+# Scrape de /metrics sur le Service demo-app, en dev et en prod.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: demo-app
+  labels:
+    app.kubernetes.io/part-of: gitops-tp4
+spec:
+  namespaceSelector:
+    matchNames:
+      - demo-dev
+      - demo-prod
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo-app
+  endpoints:
+    - port: http          # port nommé du Service (k8s/base/service.yaml)
+      path: /metrics
+      interval: 15s
