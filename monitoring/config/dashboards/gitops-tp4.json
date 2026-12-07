@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "time": {
     "from": "now-30m",
@@ -23,24 +23,17 @@
       },
       {
         "name": "namespace",
-        "type": "query",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "${datasource}"
-        },
+        "type": "custom",
         "label": "Namespace",
-        "query": {
-          "query": "label_values(app_info, namespace)",
-          "refId": "ns"
-        },
-        "definition": "label_values(app_info, namespace)",
-        "refresh": 2,
+        "query": "demo-dev,demo-prod",
         "includeAll": true,
         "multi": true,
+        "allValue": "demo-.*",
         "current": {
           "text": "All",
           "value": "$__all"
-        }
+        },
+        "options": []
       }
     ]
   },
@@ -59,7 +52,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -85,21 +78,20 @@
             "lastNotNull"
           ]
         }
-      },
-      "description": "Label version de la métrique app_info : change quand ArgoCD déploie une nouvelle image."
+      }
     },
     {
       "id": 2,
-      "title": "Pods disponibles / désirés",
+      "title": "Pods désirés / disponibles / indisponibles",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 6,
+        "x": 5,
         "y": 0,
-        "w": 6,
+        "w": 7,
         "h": 4
       },
       "targets": [
@@ -109,6 +101,15 @@
             "uid": "${datasource}"
           },
           "refId": "A",
+          "expr": "sum by (namespace) (kube_deployment_spec_replicas{deployment=\"demo-app\",namespace=~\"$namespace\"})",
+          "legendFormat": "{{namespace}} désirés"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
           "expr": "sum by (namespace) (kube_deployment_status_replicas_available{deployment=\"demo-app\",namespace=~\"$namespace\"})",
           "legendFormat": "{{namespace}} disponibles"
         },
@@ -117,9 +118,9 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "refId": "B",
-          "expr": "sum by (namespace) (kube_deployment_spec_replicas{deployment=\"demo-app\",namespace=~\"$namespace\"})",
-          "legendFormat": "{{namespace}} désirés"
+          "refId": "C",
+          "expr": "sum by (namespace) (kube_deployment_status_replicas_unavailable{deployment=\"demo-app\",namespace=~\"$namespace\"})",
+          "legendFormat": "{{namespace}} indisponibles"
         }
       ],
       "fieldConfig": {
@@ -145,7 +146,7 @@
       "gridPos": {
         "x": 12,
         "y": 0,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -189,16 +190,16 @@
     },
     {
       "id": 4,
-      "title": "Applications ArgoCD",
+      "title": "Applications ArgoCD (Sync / Health)",
       "type": "table",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 18,
+        "x": 16,
         "y": 0,
-        "w": 6,
+        "w": 8,
         "h": 4
       },
       "targets": [
@@ -221,14 +222,6 @@
       "options": {},
       "transformations": [
         {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {},
-            "renameByName": {}
-          }
-        },
-        {
           "id": "filterFieldsByName",
           "options": {
             "include": {
@@ -244,7 +237,7 @@
     },
     {
       "id": 5,
-      "title": "Débit HTTP par endpoint (req/s)",
+      "title": "État de santé des Applications ArgoCD",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -263,21 +256,25 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "sum by (namespace, endpoint) (rate(app_http_requests_total{namespace=~\"$namespace\"}[1m]))",
-          "legendFormat": "{{namespace}} {{endpoint}}"
+          "expr": "sum by (health_status) (argocd_app_info)",
+          "legendFormat": "{{health_status}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps"
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 15
+          }
         },
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "description": "Nombre d'Applications par Health Status : un passage en Degraded est visible ici."
     },
     {
       "id": 6,
-      "title": "Taux d'erreurs 5xx (%)",
+      "title": "État de synchronisation des Applications ArgoCD",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -296,30 +293,15 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "100 * sum by (namespace) (rate(app_http_requests_total{status=~\"5..\",namespace=~\"$namespace\"}[1m])) / sum by (namespace) (rate(app_http_requests_total{namespace=~\"$namespace\"}[1m]))",
-          "legendFormat": "{{namespace}}"
+          "expr": "sum by (sync_status) (argocd_app_info)",
+          "legendFormat": "{{sync_status}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
           "custom": {
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 5
-              }
-            ]
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 15
           }
         },
         "overrides": []
@@ -328,7 +310,7 @@
     },
     {
       "id": 7,
-      "title": "Latence p50 / p95 (s)",
+      "title": "Historique des synchronisations ArgoCD (sur 5 min)",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -347,30 +329,19 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "histogram_quantile(0.50, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
-          "legendFormat": "p50 {{namespace}}"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
-          "legendFormat": "p95 {{namespace}}"
+          "expr": "sum by (name, phase) (increase(argocd_app_sync_total[5m]))",
+          "legendFormat": "{{name}} {{phase}}"
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "unit": "s"
-        },
+        "defaults": {},
         "overrides": []
       },
       "options": {}
     },
     {
       "id": 8,
-      "title": "Pods par version (corrélation avec les déploiements Git)",
+      "title": "Appels Git du repo-server (sur 5 min)",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -389,25 +360,20 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "count by (namespace, version) (app_info{namespace=~\"$namespace\"})",
-          "legendFormat": "{{namespace}} {{version}}"
+          "expr": "sum by (request_type) (increase(argocd_git_request_total[5m]))",
+          "legendFormat": "{{request_type}}"
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "stepAfter",
-            "fillOpacity": 20
-          }
-        },
+        "defaults": {},
         "overrides": []
       },
-      "options": {}
+      "options": {},
+      "description": "argocd_git_request_total : fetch / ls-remote effectués par ArgoCD vers le dépôt."
     },
     {
       "id": 9,
-      "title": "Synchronisations ArgoCD (sur 5 min)",
+      "title": "Pods demo-app : désirés / disponibles / indisponibles",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -426,12 +392,35 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "sum by (name, phase) (increase(argocd_app_sync_total[5m]))",
-          "legendFormat": "{{name}} {{phase}}"
+          "expr": "sum by (namespace) (kube_deployment_spec_replicas{deployment=\"demo-app\",namespace=~\"$namespace\"})",
+          "legendFormat": "{{namespace}} désirés"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "expr": "sum by (namespace) (kube_deployment_status_replicas_available{deployment=\"demo-app\",namespace=~\"$namespace\"})",
+          "legendFormat": "{{namespace}} disponibles"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "C",
+          "expr": "sum by (namespace) (kube_deployment_status_replicas_unavailable{deployment=\"demo-app\",namespace=~\"$namespace\"})",
+          "legendFormat": "{{namespace}} indisponibles"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 15
+          }
+        },
         "overrides": []
       },
       "options": {}
@@ -472,6 +461,217 @@
       ],
       "fieldConfig": {
         "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "title": "CPU des conteneurs demo-app",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container=\"demo-app\",namespace=~\"$namespace\"}[2m]))",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "En cœurs CPU (0.05 = 50m)."
+    },
+    {
+      "id": 12,
+      "title": "Mémoire des conteneurs demo-app",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (namespace, pod) (container_memory_working_set_bytes{container=\"demo-app\",namespace=~\"$namespace\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "title": "Débit HTTP par endpoint (req/s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (namespace, endpoint) (rate(app_http_requests_total{namespace=~\"$namespace\"}[1m]))",
+          "legendFormat": "{{namespace}} {{endpoint}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "title": "Taux d'erreurs 5xx (%)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "100 * sum by (namespace) (rate(app_http_requests_total{status=~\"5..\",namespace=~\"$namespace\"}[1m])) / sum by (namespace) (rate(app_http_requests_total{namespace=~\"$namespace\"}[1m]))",
+          "legendFormat": "{{namespace}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "title": "Latence p50 / p95 (s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
+          "legendFormat": "p50 {{namespace}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
+          "legendFormat": "p95 {{namespace}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "title": "Pods par version (corrélation avec les déploiements Git)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "count by (namespace, version) (app_info{namespace=~\"$namespace\"})",
+          "legendFormat": "{{namespace}} {{version}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 15
+          }
+        },
         "overrides": []
       },
       "options": {}

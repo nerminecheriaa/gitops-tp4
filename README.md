@@ -193,6 +193,30 @@ kubectl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath="{.da
 
 | Panneau | Requête |
 |---|---|
+| État de santé ArgoCD | `sum by (health_status) (argocd_app_info)` |
+| État de synchronisation ArgoCD | `sum by (sync_status) (argocd_app_info)` |
+| Historique des synchronisations | `sum by (name, phase) (increase(argocd_app_sync_total[5m]))` |
+| Appels Git du repo-server | `sum by (request_type) (increase(argocd_git_request_total[5m]))` |
+| Pods désirés / disponibles / indisponibles | `kube_deployment_spec_replicas`, `kube_deployment_status_replicas_available`, `kube_deployment_status_replicas_unavailable` (`deployment="demo-app"`) |
+| Pods en erreur / redémarrages | `kube_pod_container_status_waiting_reason{reason=~"ErrImagePull\|ImagePullBackOff\|CrashLoopBackOff"}`, `increase(kube_pod_container_status_restarts_total[5m])` |
+| CPU des conteneurs | `sum by (pod) (rate(container_cpu_usage_seconds_total{container="demo-app"}[2m]))` |
+| Mémoire des conteneurs | `sum by (pod) (container_memory_working_set_bytes{container="demo-app"})` |
+| Débit HTTP | `sum by (namespace, endpoint) (rate(app_http_requests_total[1m]))` |
+| Taux d'erreurs 5xx (%) | `100 * sum(rate(app_http_requests_total{status=~"5.."}[1m])) / sum(rate(app_http_requests_total[1m]))` |
+| Latence p95 | `histogram_quantile(0.95, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket[5m])))` |
+| Version déployée / pods par version | `count by (namespace, version) (app_info)` |
+
+### Règles d'alerte
+
+| Alerte | Condition | Durée |
+|---|---|---|
+| `ArgoCDAppDegraded` | Application ArgoCD ni `Healthy` ni `Progressing` | 2 min |
+| `ArgoCDAppOutOfSync` | Application ArgoCD `OutOfSync` | 2 min |
+| `PodImagePullBackOff` | pod demo-app en `ErrImagePull`, `ImagePullBackOff` ou `CrashLoopBackOff` | 1 min |
+| `DemoAppPodsUnavailable` | pods disponibles < pods désirés | 2 min |
+| `DemoAppHighErrorRate` | plus de 5 % de réponses 5xx | 1 min |
+
+---|---|
 | Débit | `sum by (namespace, endpoint) (rate(app_http_requests_total[1m]))` |
 | Taux d'erreurs 5xx (%) | `100 * sum by (namespace) (rate(app_http_requests_total{status=~"5.."}[1m])) / sum by (namespace) (rate(app_http_requests_total[1m]))` |
 | Latence p95 | `histogram_quantile(0.95, sum by (le, namespace) (rate(app_http_request_duration_seconds_bucket[5m])))` |
@@ -221,7 +245,7 @@ kubectl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath="{.da
 | 2 | Drift et self-heal | `kubectl delete deployment demo-app -n demo-dev` | ArgoCD détecte l'écart et recrée la ressource |
 | 3 | Sync vs Health | `newTag: v999-inexistant`, puis `git push` | **Synced** (le cluster correspond à Git) mais **Degraded** (`ImagePullBackOff`) ; les anciens pods continuent de servir grâce à `maxUnavailable: 0` |
 | 4 | Rollback | Désactiver l'Auto-Sync, puis rollback depuis *History and Rollback* | Retour à la version stable ; la correction durable est un `git revert` |
-| 5 | Corrélation et alerting | Montée en charge ou image invalide via Git | Courbes Grafana qui évoluent, alerte en `Firing` puis retour à `Normal` |
+| 5 | Corrélation et alerting | Image invalide poussée dans Git, puis `git revert` | Courbes Grafana (pods, santé ArgoCD, syncs) qui évoluent, `PodImagePullBackOff` et `ArgoCDAppDegraded` en `Firing` puis retour à `Normal` après le revert |
 
 ### Pourquoi Synced mais Degraded (scénario 3)
 Le **Sync Status** compare le manifeste appliqué dans le cluster avec Git : ils sont identiques, donc `Synced`. Le **Health Status** évalue l'état réel des ressources : l'image n'existe pas, le rollout n'aboutit pas avant `progressDeadlineSeconds`, donc `Degraded`. ArgoCD a fait exactement ce qui était demandé : c'est le contenu de Git qui est faux.

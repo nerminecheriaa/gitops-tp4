@@ -30,11 +30,22 @@ spec:
           annotations:
             summary: "demo-app n'a pas tous ses pods disponibles ({{ $labels.namespace }})"
 
+        - alert: PodImagePullBackOff
+          expr: |
+            sum by (namespace, pod) (
+              kube_pod_container_status_waiting_reason{reason=~"ErrImagePull|ImagePullBackOff|CrashLoopBackOff", namespace=~"demo-.*"}
+            ) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pod {{ $labels.pod }} bloqué (image introuvable ou crash en boucle) dans {{ $labels.namespace }}"
+
     - name: argocd
       rules:
         - alert: ArgoCDAppDegraded
           expr: argocd_app_info{health_status!~"Healthy|Progressing"} == 1
-          for: 1m
+          for: 2m
           labels:
             severity: critical
           annotations:
@@ -43,8 +54,8 @@ spec:
 
         - alert: ArgoCDAppOutOfSync
           expr: argocd_app_info{sync_status="OutOfSync"} == 1
-          for: 5m
+          for: 2m
           labels:
             severity: warning
           annotations:
-            summary: "Application ArgoCD {{ $labels.name }} OutOfSync depuis 5 minutes"
+            summary: "Application ArgoCD {{ $labels.name }} OutOfSync depuis plus de 2 minutes"
